@@ -21,7 +21,7 @@ export const DisclaimerModal: React.FC<DisclaimerModalProps> = ({ open, onClose 
           <div className="flex items-center gap-2.5 text-amber-300">
             <ShieldAlert className="w-5 h-5" />
             <h2 id="disclaimer-title" className="text-base font-semibold">
-              Preliminary Planning, Legal & Financial Disclaimers
+              Legal, Boundary, Access & Financial Planning Notice
             </h2>
           </div>
           <button
@@ -35,39 +35,40 @@ export const DisclaimerModal: React.FC<DisclaimerModalProps> = ({ open, onClose 
         </div>
 
         <div className="p-5 space-y-4 text-xs sm:text-sm text-slate-300 leading-relaxed max-h-[70vh] overflow-y-auto">
-          <p className="text-slate-200 font-medium">
-            JALGAON RESIDENTIAL PLOTTED DEVELOPMENT (7 Acres / 304,920 sq. ft. near KBCNMU Main Gate, Jalgaon, Maharashtra) is strictly a preliminary planning and financial visualization tool.
-          </p>
+          <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-400/35 text-xs text-amber-100 leading-relaxed space-y-2">
+            <div className="font-semibold text-amber-300 uppercase tracking-wide text-[11px]">
+              Mandatory Preliminary Planning & Legal Disclaimer
+            </div>
+            <p>
+              HoloPlan Jalgaon is a preliminary spatial planning and visualization application. All boundaries, plot layouts, road alignments, access assumptions, infrastructure layouts, financial projections, and conceptual future buildings shown in this application are preliminary and conceptual in nature. They do not represent legally verified survey boundaries, confirmed right-of-way access, approved residential zoning, Non-Agricultural (NA) permission, Town Planning sanction, or guaranteed financial returns. All data must be independently verified through licensed surveyors, legal counsel, and competent government authorities before any sale, construction, or investment decision.
+            </p>
+          </div>
 
           <div className="p-3.5 rounded-lg bg-slate-900/90 border border-slate-800 space-y-2">
             <h3 className="text-xs font-semibold text-cyan-300">
-              Verified Baseline vs. Hypothetical Planning Assumptions
+              Verified Baseline vs. Conceptual & Boundary Discrepancy Rules
             </h3>
-            <ul className="list-disc pl-5 space-y-1 text-xs text-slate-300">
+            <ul className="list-disc pl-5 space-y-1.5 text-xs text-slate-300">
               <li>
-                <strong>Owner-Provided Baseline:</strong> 7-acre total land area (304,920 sq. ft.), personally owned, located near KBCNMU Main Gate, Jalgaon, with currently no verified public road access nearby.
+                <strong>Official Baseline vs. KML Discrepancy:</strong> Official planning input is <strong>7.00 Acres</strong> (3,04,920 sq. ft. / ~28,328 sq. m.) near KBCNMU Main Gate, Jalgaon, Maharashtra, while the preliminary Google Earth KML polygon measures approximately <strong>7.43 Acres</strong> (+0.43 acre discrepancy). Imported KML/GeoJSON polygons are retained without scaling or distortion until reconciled by licensed ETS/DGPS survey.
               </li>
               <li>
-                <strong>Unverified Conceptual Model:</strong> The 3D trapezoidal township layout, preliminary plot grid, internal road geometry, and rough building interiors are conceptual planning models — not an approved layout or surveyed property boundary.
+                <strong>Master Plan vs. Future Vision:</strong> In <em>Master Plan</em> and <em>Plot Explorer</em> modes, plots represent empty land parcels. Optional houses/stores in <em>Future Township Vision</em> are strictly illustrative concepts and are not evidence of building permission.
               </li>
               <li>
-                <strong>Hypothetical Financials:</strong> Plot pricing scenarios (₹800–₹1,500/sq.ft.), indicative development budget, and demo plot sales statuses are editable planning assumptions, not verified market prices or guaranteed sales/profits.
+                <strong>Financial & Payment Separation:</strong> Demo plot statuses do not represent collected cash. Actual cash collected reflects only explicitly recorded payment receipts, and Net Profit/ROI includes editable Land Opportunity Value, development costs, financing, taxes, and sales costs.
               </li>
             </ul>
           </div>
 
-          <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-400/30 space-y-1.5">
-            <h3 className="text-xs font-semibold text-amber-300">
-              This Application Does Not Claim or Grant:
-            </h3>
-            <p className="text-xs text-amber-100/90">
-              Layout sanction, legal right-of-way / road access, Non-Agricultural (NA) conversion, Town Planning / competent authority permissions, RERA registration, confirmed residential development rights, verified market valuations, or guaranteed plot sales and profit.
+          <div className="p-3.5 rounded-lg bg-cyan-950/35 border border-cyan-500/30 space-y-1 text-xs text-cyan-100">
+            <div className="font-semibold text-cyan-300">
+              Single-Device Local Persistence Notice (Browser localStorage)
+            </div>
+            <p className="text-slate-300">
+              All plot edits, payment receipts, budget updates, uploaded KML/GeoJSON boundaries, and audit logs are stored locally in this browser&apos;s <code className="text-cyan-300">localStorage</code> on this device only (there is no multi-device cloud database sync). Clearing browser site data will erase unsaved local changes — please export regular PDF, Excel (.xlsx), or CSV backups from Reports &amp; Audit.
             </p>
           </div>
-
-          <p className="text-xs text-slate-400">
-            All road widths, open space/amenity percentages, setback rules, and infrastructure specifications must be verified against applicable Maharashtra UDCPR regulations, competent planning authority approvals, and licensed ETS/DGPS land survey records.
-          </p>
         </div>
 
         <div className="px-5 py-3 border-t border-slate-800 bg-[#0d193a] flex justify-end">

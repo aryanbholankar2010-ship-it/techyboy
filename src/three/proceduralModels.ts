@@ -28,6 +28,7 @@ export const STATUS_EMISSIVE: Record<PlotStatus, number> = {
 
 export interface SharedTownshipAssets {
   statusPadMaterials: Record<PlotStatus, THREE.MeshStandardMaterial>;
+  dimmedPadMaterials: Record<PlotStatus, THREE.MeshStandardMaterial>;
   statusWallMaterials: Record<PlotStatus, THREE.MeshPhysicalMaterial>;
   statusRoofMaterials: Record<PlotStatus, THREE.MeshPhysicalMaterial>;
   interiorFloorMat: THREE.MeshStandardMaterial;
@@ -39,9 +40,12 @@ export interface SharedTownshipAssets {
   storeAwningMat: THREE.MeshStandardMaterial;
   storeRackMat: THREE.MeshStandardMaterial;
   plinthMat: THREE.MeshStandardMaterial;
+  pegMat: THREE.MeshStandardMaterial;
   glassMat: THREE.MeshPhysicalMaterial;
   holoEdgeMat: THREE.LineBasicMaterial;
+  dimmedEdgeMat: THREE.LineBasicMaterial;
   selectedEdgeMat: THREE.LineBasicMaterial;
+  outsideBoundaryEdgeMat: THREE.LineBasicMaterial;
   storeSignTex: THREE.CanvasTexture;
   unitBoxGeo: THREE.BoxGeometry;
   maxAnisotropy: number;
@@ -52,6 +56,7 @@ export function createSharedTownshipAssets(
   isSoftwareGl: boolean,
 ): SharedTownshipAssets {
   const statusPadMaterials = {} as Record<PlotStatus, THREE.MeshStandardMaterial>;
+  const dimmedPadMaterials = {} as Record<PlotStatus, THREE.MeshStandardMaterial>;
   const statusWallMaterials = {} as Record<PlotStatus, THREE.MeshPhysicalMaterial>;
   const statusRoofMaterials = {} as Record<PlotStatus, THREE.MeshPhysicalMaterial>;
 
@@ -60,11 +65,21 @@ export function createSharedTownshipAssets(
     statusPadMaterials[status] = new THREE.MeshStandardMaterial({
       color: col,
       emissive: STATUS_EMISSIVE[status],
-      emissiveIntensity: 0.25,
+      emissiveIntensity: 0.28,
       roughness: 0.55,
       metalness: 0.15,
       transparent: true,
       opacity: 0.88,
+    });
+
+    dimmedPadMaterials[status] = new THREE.MeshStandardMaterial({
+      color: col,
+      emissive: STATUS_EMISSIVE[status],
+      emissiveIntensity: 0.08,
+      roughness: 0.72,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.3,
     });
 
     statusWallMaterials[status] = new THREE.MeshPhysicalMaterial({
@@ -147,6 +162,14 @@ export function createSharedTownshipAssets(
     metalness: 0.2,
   });
 
+  const pegMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    emissive: 0x22d3ee,
+    emissiveIntensity: 0.45,
+    roughness: 0.35,
+    metalness: 0.5,
+  });
+
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0x7dd3fc,
     roughness: 0.12,
@@ -161,7 +184,13 @@ export function createSharedTownshipAssets(
   const holoEdgeMat = new THREE.LineBasicMaterial({
     color: 0x22d3ee,
     transparent: true,
-    opacity: 0.65,
+    opacity: 0.72,
+  });
+
+  const dimmedEdgeMat = new THREE.LineBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.24,
   });
 
   const selectedEdgeMat = new THREE.LineBasicMaterial({
@@ -170,8 +199,15 @@ export function createSharedTownshipAssets(
     opacity: 1,
   });
 
+  const outsideBoundaryEdgeMat = new THREE.LineBasicMaterial({
+    color: 0xf59e0b,
+    transparent: true,
+    opacity: 0.95,
+  });
+
   return {
     statusPadMaterials,
+    dimmedPadMaterials,
     statusWallMaterials,
     statusRoofMaterials,
     interiorFloorMat,
@@ -183,9 +219,12 @@ export function createSharedTownshipAssets(
     storeAwningMat,
     storeRackMat,
     plinthMat,
+    pegMat,
     glassMat,
     holoEdgeMat,
+    dimmedEdgeMat,
     selectedEdgeMat,
+    outsideBoundaryEdgeMat,
     storeSignTex: getStoreSignTexture(maxAnisotropy),
     unitBoxGeo: new THREE.BoxGeometry(1, 1, 1),
     maxAnisotropy,
@@ -194,7 +233,10 @@ export function createSharedTownshipAssets(
 
 export interface PlotVisualHandle {
   plotId: string;
+  status: PlotStatus;
   buildingType: PlotBuildingType;
+  depthM: number;
+  widthM: number;
   group: THREE.Group;
   padMesh: THREE.Mesh;
   hitMesh: THREE.Mesh;
@@ -402,29 +444,28 @@ export function buildPlotVisual(
   hitMesh.layers.enable(1);
   group.add(hitMesh);
 
-  // 3. Plot holographic perimeter border
-  const borderGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(wM + 0.06, 0.22, dM + 0.06));
+  // 3. Plot holographic perimeter border + corner boundary demarcation pegs
+  const borderGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(wM + 0.08, 0.24, dM + 0.08));
   const boundaryLines = new THREE.LineSegments(borderGeo, assets.holoEdgeMat);
-  boundaryLines.position.y = 0.12;
+  boundaryLines.position.y = 0.14;
   group.add(boundaryLines);
 
-  // 4. Plot Number & Unit Tag Decal
-  const unitBadge =
-    plot.buildingType === 'commercial-store'
-      ? 'STORE'
-      : plot.buildingType === '3bhk-3floor'
-        ? '3BHK · 3F'
-        : plot.buildingType === '2bhk-2floor'
-          ? '2BHK · 2F'
-          : plot.buildingType === '3bhk-1floor'
-            ? '3BHK · 1F'
-            : '2BHK · 1F';
+  const cornerCoords: [number, number][] = [
+    [-wM * 0.48, -dM * 0.48],
+    [wM * 0.48, -dM * 0.48],
+    [-wM * 0.48, dM * 0.48],
+    [wM * 0.48, dM * 0.48],
+  ];
+  cornerCoords.forEach(([px, pz]) => {
+    const peg = new THREE.Mesh(assets.unitBoxGeo, assets.pegMat);
+    peg.scale.set(0.22, 0.42, 0.22);
+    peg.position.set(px, 0.24, pz);
+    group.add(peg);
+  });
 
-  const labelTex = getPlotLabelTexture(
-    plot.plotNumber,
-    `${unitBadge} · ${Math.round(plot.areaSqFt)}sf`,
-    assets.maxAnisotropy,
-  );
+  // 4. Plot Number & Area/Dimensions Decal (centered in empty-plot Master Plan, moved forward in Future Vision)
+  const dimText = `${Math.round(plot.widthFt)}×${Math.round(plot.depthFt)}ft · ${Math.round(plot.areaSqFt)}sf`;
+  const labelTex = getPlotLabelTexture(plot.plotNumber, dimText, assets.maxAnisotropy);
   const labelMat = new THREE.MeshBasicMaterial({
     map: labelTex,
     transparent: true,
@@ -432,13 +473,14 @@ export function buildPlotVisual(
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  const labelMesh = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(3.8, wM * 0.72), 1.8), labelMat);
+  const labelMesh = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(4.6, wM * 0.8), 2.15), labelMat);
   labelMesh.rotation.x = -Math.PI / 2;
-  labelMesh.position.set(0, 0.18, dM * 0.5 - 1.25);
+  labelMesh.position.set(0, 0.19, 0); // Default centered for Master Plan empty plots
   group.add(labelMesh);
 
-  // 5. Composite Building Model (Store / 2BHK 1F / 3BHK 1F / 2BHK 2F / 3BHK 3F)
+  // 5. Optional Concept Building Model (ONLY visible in Future Township Vision mode!)
   const houseGroup = new THREE.Group();
+  houseGroup.visible = false; // Default OFF for Master Plan & Plot Explorer empty plots
   const isStore = plot.buildingType === 'commercial-store';
   const is3Bhk1F = plot.buildingType === '3bhk-1floor';
   const hW = isStore ? Math.min(wM * 0.84, 5.8) : is3Bhk1F ? Math.min(wM * 0.8, 7.8) : Math.min(wM * 0.74, 7.2);
@@ -623,7 +665,10 @@ export function buildPlotVisual(
 
   return {
     plotId: plot.id,
+    status: plot.status,
     buildingType: plot.buildingType,
+    depthM: dM,
+    widthM: wM,
     group,
     padMesh,
     hitMesh,
@@ -648,17 +693,22 @@ export interface InfraBuildingHandle {
   currentRoofLift: number;
 }
 
-export function buildTrapezoidalSiteAndBoundaries(
+export function buildSiteSlabAndBoundaries(
+  polygonXZ: [number, number][],
   maxAnisotropy: number,
+  isVerified = false,
 ): {
   siteSlab: THREE.Mesh;
   boundariesGroup: THREE.Group;
 } {
-  // Build extruded flat trapezoidal 7-acre slab matching user's Google Earth screenshot
+  const verts: [number, number][] =
+    polygonXZ.length >= 3 ? polygonXZ : SITE_POLYGON_VERTICES;
+
+  // Build extruded flat site slab directly from actual polygon vertices (no scaling/distortion)
   const shape = new THREE.Shape();
-  shape.moveTo(SITE_POLYGON_VERTICES[0][0], -SITE_POLYGON_VERTICES[0][1]);
-  for (let i = 1; i < SITE_POLYGON_VERTICES.length; i++) {
-    shape.lineTo(SITE_POLYGON_VERTICES[i][0], -SITE_POLYGON_VERTICES[i][1]);
+  shape.moveTo(verts[0][0], -verts[0][1]);
+  for (let i = 1; i < verts.length; i++) {
+    shape.lineTo(verts[i][0], -verts[i][1]);
   }
   shape.closePath();
 
@@ -673,53 +723,86 @@ export function buildTrapezoidalSiteAndBoundaries(
 
   const boundariesGroup = new THREE.Group();
 
-  // Holographic cyan & electric-blue trapezoidal perimeter wall & top rail
-  const pts3D = SITE_POLYGON_VERTICES.map(([x, z]) => new THREE.Vector3(x, 0.15, z));
+  const lowColor = isVerified ? 0x22c55e : 0x00e5ff;
+  const highColor = isVerified ? 0x10b981 : 0x2dd4bf;
+
+  // Holographic perimeter wall, luminous ground strip & top rail
+  const pts3D = verts.map(([x, z]) => new THREE.Vector3(x, 0.18, z));
   pts3D.push(pts3D[0].clone());
   const lowLine = new THREE.Line(
     new THREE.BufferGeometry().setFromPoints(pts3D),
-    new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.95 }),
+    new THREE.LineBasicMaterial({ color: lowColor, transparent: true, opacity: 0.98 }),
   );
   boundariesGroup.add(lowLine);
 
-  const highPts = SITE_POLYGON_VERTICES.map(([x, z]) => new THREE.Vector3(x, 2.2, z));
+  const glowStripMat = new THREE.MeshBasicMaterial({
+    color: lowColor,
+    transparent: true,
+    opacity: 0.72,
+  });
+  for (let i = 0; i < verts.length; i++) {
+    const [x1, z1] = verts[i];
+    const [x2, z2] = verts[(i + 1) % verts.length];
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    if (len < 0.1) continue;
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(len, 0.16, 0.42), glowStripMat);
+    seg.position.set((x1 + x2) / 2, 0.2, (z1 + z2) / 2);
+    seg.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
+    boundariesGroup.add(seg);
+  }
+
+  const highPts = verts.map(([x, z]) => new THREE.Vector3(x, 2.2, z));
   highPts.push(highPts[0].clone());
   const highLine = new THREE.Line(
     new THREE.BufferGeometry().setFromPoints(highPts),
-    new THREE.LineBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.78 }),
+    new THREE.LineBasicMaterial({ color: highColor, transparent: true, opacity: 0.78 }),
   );
   boundariesGroup.add(highLine);
 
   const beaconGeo = new THREE.CylinderGeometry(0.42, 0.62, 6.8, 12);
   const beaconMat = new THREE.MeshStandardMaterial({
-    color: 0x06b6d4,
-    emissive: 0x22d3ee,
+    color: isVerified ? 0x10b981 : 0x06b6d4,
+    emissive: lowColor,
     emissiveIntensity: 0.9,
     transparent: true,
     opacity: 0.85,
   });
-  SITE_POLYGON_VERTICES.forEach(([bx, bz]) => {
+  verts.forEach(([bx, bz]) => {
     const beacon = new THREE.Mesh(beaconGeo, beaconMat);
     beacon.position.set(bx, 3.4, bz);
     beacon.userData = { infraId: 'infra-boundaries' };
     beacon.layers.enable(1);
     boundariesGroup.add(beacon);
 
-    // Vertical post connecting lower and upper boundary lines
     const vLine = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(bx, 0.15, bz),
         new THREE.Vector3(bx, 2.2, bz),
       ]),
-      new THREE.LineBasicMaterial({ color: 0x22d3ee }),
+      new THREE.LineBasicMaterial({ color: lowColor }),
     );
     boundariesGroup.add(vLine);
   });
 
-  // North Highway Corridor Visual Reference (mirrors highway seen at top of Google Earth screenshot)
+  // North Highway Corridor Visual Reference anchored along northernmost edge
+  let minZ = Infinity;
+  let northXSum = 0;
+  let northCount = 0;
+  verts.forEach(([vx, vz]) => {
+    if (vz < minZ) minZ = vz;
+  });
+  verts.forEach(([vx, vz]) => {
+    if (vz <= minZ + 32) {
+      northXSum += vx;
+      northCount += 1;
+    }
+  });
+  const hwyCenterX = northCount > 0 ? northXSum / northCount : -10;
+  const hwyCenterZ = minZ - 12;
+
   const hwyGroup = new THREE.Group();
-  hwyGroup.position.set(-10, 0.02, -126);
-  hwyGroup.rotation.y = -0.21; // matches ~12° North boundary slant
+  hwyGroup.position.set(hwyCenterX, 0.02, hwyCenterZ);
+  hwyGroup.rotation.y = verts === SITE_POLYGON_VERTICES ? -0.21 : 0;
   const hwyRoad = new THREE.Mesh(
     new THREE.BoxGeometry(210, 0.06, 11),
     new THREE.MeshStandardMaterial({
@@ -733,15 +816,25 @@ export function buildTrapezoidalSiteAndBoundaries(
 
   const hwySignTex = createRoadSignTexture('NORTH HIGHWAY CORRIDOR (ACCESS UNVERIFIED)', maxAnisotropy);
   const hwySign = new THREE.Mesh(
-    new THREE.PlaneGeometry(24, 3.8),
+    new THREE.PlaneGeometry(30, 4.4),
     new THREE.MeshBasicMaterial({ map: hwySignTex, transparent: true }),
   );
   hwySign.rotation.x = -Math.PI / 2;
-  hwySign.position.set(0, 0.06, 0);
+  hwySign.rotation.z = Math.PI;
+  hwySign.position.set(0, 0.08, 0);
   hwyGroup.add(hwySign);
   boundariesGroup.add(hwyGroup);
 
   return { siteSlab, boundariesGroup };
+}
+
+export function buildTrapezoidalSiteAndBoundaries(
+  maxAnisotropy: number,
+): {
+  siteSlab: THREE.Mesh;
+  boundariesGroup: THREE.Group;
+} {
+  return buildSiteSlabAndBoundaries(SITE_POLYGON_VERTICES, maxAnisotropy, false);
 }
 
 export function buildEntranceGateComplex(
@@ -752,63 +845,144 @@ export function buildEntranceGateComplex(
   group.position.set(0, 0, -109);
   group.rotation.y = Math.PI;
 
-  const orangeMat = new THREE.MeshStandardMaterial({
-    color: 0xf97316,
-    emissive: 0x7c2d12,
-    emissiveIntensity: 0.35,
-    roughness: 0.35,
-    metalness: 0.45,
+  const goldMat = new THREE.MeshStandardMaterial({
+    name: 'samrudhiGateGoldMat',
+    color: 0xfbbf24,
+    emissive: 0x92400e,
+    emissiveIntensity: 0.42,
+    roughness: 0.25,
+    metalness: 0.75,
+  });
+  const sandstoneMat = new THREE.MeshStandardMaterial({
+    color: 0xd6bfa3,
+    roughness: 0.68,
+    metalness: 0.08,
   });
   const steelMat = new THREE.MeshStandardMaterial({
     color: 0x1e293b,
-    roughness: 0.4,
-    metalness: 0.7,
+    roughness: 0.38,
+    metalness: 0.65,
   });
 
   const plaza = new THREE.Mesh(
-    new THREE.BoxGeometry(16.5, 0.16, 10.5),
+    new THREE.BoxGeometry(19.5, 0.16, 11.5),
     new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8, metalness: 0.1 }),
   );
   plaza.position.set(0, 0.08, 0);
   plaza.receiveShadow = true;
   group.add(plaza);
 
-  const pillarGeo = new THREE.BoxGeometry(1.4, 6.2, 1.4);
-  const leftPillar = new THREE.Mesh(pillarGeo, steelMat);
-  leftPillar.position.set(-6.5, 3.1, 0);
-  leftPillar.castShadow = true;
-  group.add(leftPillar);
+  // Samrudhi Nagar monumental twin entrance piers + outer wings + golden vertical light inlays
+  const pillarGeo = new THREE.BoxGeometry(2.1, 6.8, 2.1);
+  [-7.1, 7.1].forEach((px) => {
+    const pillar = new THREE.Mesh(pillarGeo, sandstoneMat);
+    pillar.position.set(px, 3.4, 0);
+    pillar.castShadow = true;
+    group.add(pillar);
 
-  const rightPillar = new THREE.Mesh(pillarGeo, steelMat);
-  rightPillar.position.set(6.5, 3.1, 0);
-  rightPillar.castShadow = true;
-  group.add(rightPillar);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.6, 1.3), steelMat);
+    wing.position.set(px + Math.sign(px) * 1.9, 2.3, 0);
+    wing.castShadow = true;
+    group.add(wing);
 
-  const archBeam = new THREE.Mesh(new THREE.BoxGeometry(15.2, 1.4, 2.0), orangeMat);
-  archBeam.position.set(0, 5.9, 0);
+    const lightStrip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 5.4, 0.18), goldMat);
+    lightStrip.position.set(px, 3.3, 1.08);
+    group.add(lightStrip);
+
+    const lightStripBack = lightStrip.clone();
+    lightStripBack.position.z = -1.08;
+    group.add(lightStripBack);
+  });
+
+  // Central median feature pier with subtle landscape planter
+  const medianPlanter = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.75, 4.2), sandstoneMat);
+  medianPlanter.position.set(0, 0.42, 0);
+  group.add(medianPlanter);
+
+  const archBeam = new THREE.Mesh(new THREE.BoxGeometry(17.4, 1.85, 2.3), steelMat);
+  archBeam.position.set(0, 6.2, 0);
   archBeam.castShadow = true;
   group.add(archBeam);
 
+  const crownTrim = new THREE.Mesh(new THREE.BoxGeometry(17.8, 0.24, 2.5), goldMat);
+  crownTrim.position.set(0, 7.22, 0);
+  group.add(crownTrim);
+
   const signTex = createGateSignTexture(assets.maxAnisotropy);
-  const signPlate = new THREE.Mesh(
-    new THREE.PlaneGeometry(13.2, 2.4),
-    new THREE.MeshBasicMaterial({ map: signTex }),
-  );
-  signPlate.position.set(0, 5.9, 1.05);
+  const signMat = new THREE.MeshBasicMaterial({
+    name: 'samrudhiSignMat',
+    map: signTex,
+    transparent: true,
+    opacity: 1,
+  });
+  const signPlate = new THREE.Mesh(new THREE.PlaneGeometry(14.6, 2.5), signMat);
+  signPlate.position.set(0, 6.2, 1.2);
   group.add(signPlate);
 
   const signPlateBack = signPlate.clone();
   signPlateBack.rotation.y = Math.PI;
-  signPlateBack.position.z = -1.05;
+  signPlateBack.position.z = -1.2;
   group.add(signPlateBack);
 
   const barrierMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.4 });
   const barL = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.14, 0.14), barrierMat);
-  barL.position.set(-2.4, 1.15, 0.8);
+  barL.position.set(-2.9, 1.15, 0.8);
   group.add(barL);
   const barR = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.14, 0.14), barrierMat);
-  barR.position.set(2.4, 1.15, 0.8);
+  barR.position.set(2.9, 1.15, 0.8);
   group.add(barR);
+
+  // Illuminated Arrival Fountain Roundabout in front of the Samrudhi Nagar Gate (local +Z faces highway)
+  const fountainGroup = new THREE.Group();
+  fountainGroup.position.set(0, 0.05, 8.2);
+  group.add(fountainGroup);
+
+  const curbOuter = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.8, 4.1, 0.34, 24),
+    sandstoneMat,
+  );
+  curbOuter.position.y = 0.17;
+  fountainGroup.add(curbOuter);
+
+  const turfRing = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.45, 3.55, 0.36, 24),
+    new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.88 }),
+  );
+  turfRing.position.y = 0.19;
+  fountainGroup.add(turfRing);
+
+  const waterBasin = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.45, 2.45, 0.24, 24),
+    new THREE.MeshStandardMaterial({
+      color: 0x0ea5e9,
+      emissive: 0x06b6d4,
+      emissiveIntensity: 0.85,
+      roughness: 0.15,
+      metalness: 0.3,
+    }),
+  );
+  waterBasin.position.y = 0.3;
+  fountainGroup.add(waterBasin);
+
+  const fountainSpire = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.55, 1.8, 12),
+    new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.95,
+      transparent: true,
+      opacity: 0.82,
+    }),
+  );
+  fountainSpire.position.y = 1.25;
+  fountainGroup.add(fountainSpire);
+
+  // Decorative architectural louvers & warm bollards flanking gate wings
+  [-9.8, 9.8].forEach((bx) => {
+    const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.35, 10), goldMat);
+    bollard.position.set(bx, 0.68, 3.4);
+    group.add(bollard);
+  });
 
   // Security Cabin at side of Gate with liftable roof & rough interior
   const cabinGroup = new THREE.Group();
@@ -850,7 +1024,7 @@ export function buildEntranceGateComplex(
   cabinRoof.position.y = 2.7;
   cabinGroup.add(cabinRoof);
 
-  const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.3, 4.8), orangeMat);
+  const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.3, 4.8), goldMat);
   roofSlab.position.y = 0.15;
   cabinRoof.add(roofSlab);
 
@@ -1023,6 +1197,7 @@ export function buildUtilitiesZone(
   waterGroup.add(wPad);
 
   const tankTower = new THREE.Group();
+  tankTower.name = 'waterTankTower';
   tankTower.position.set(3.2, 0.18, 0);
   waterGroup.add(tankTower);
 
@@ -1147,6 +1322,21 @@ export function buildUtilitiesZone(
   const swRoofSlab = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.28, 7.2), amberMat);
   swRoofSlab.position.y = 0.14;
   swRoof.add(swRoofSlab);
+
+  // Optional Solar Canopy Array on Electrical Substation (visible in solar_hybrid_500kva mode)
+  const solarArrayGroup = new THREE.Group();
+  solarArrayGroup.name = 'elecSolarArray';
+  solarArrayGroup.visible = false;
+  for (let s = -1; s <= 1; s++) {
+    const panel = new THREE.Mesh(
+      new THREE.BoxGeometry(4.4, 0.08, 1.6),
+      new THREE.MeshStandardMaterial({ color: 0x0369a1, emissive: 0x0c4a6e, emissiveIntensity: 0.35, roughness: 0.2, metalness: 0.75 }),
+    );
+    panel.position.set(0, 0.55, s * 2.0);
+    panel.rotation.x = 0.2;
+    solarArrayGroup.add(panel);
+  }
+  swRoof.add(solarArrayGroup);
 
   const eHit = new THREE.Mesh(new THREE.BoxGeometry(13.8, 5, 9.6), new THREE.MeshBasicMaterial({ visible: false }));
   eHit.position.y = 2.5;
@@ -1369,9 +1559,13 @@ export function buildHinduTempleComplex(
   };
 }
 
-// --- MINIMAL INDIAN ROAD NETWORK ---
-export function buildRoadNetworkGroup(maxAnisotropy: number): THREE.Group {
-  const group = new THREE.Group();
+// --- MINIMAL INDIAN ROAD NETWORK (SPLIT INTO MAIN SPINE + SECONDARY INTERNAL ROADS) ---
+export function buildRoadNetworkGroup(maxAnisotropy: number): {
+  mainSpineGroup: THREE.Group;
+  internalRoadsGroup: THREE.Group;
+} {
+  const mainSpineGroup = new THREE.Group();
+  const internalRoadsGroup = new THREE.Group();
 
   const roadMat = new THREE.MeshStandardMaterial({
     color: 0x475569,
@@ -1396,41 +1590,9 @@ export function buildRoadNetworkGroup(maxAnisotropy: number): THREE.Group {
   const nsMain = new THREE.Mesh(new THREE.BoxGeometry(9, 0.08, 206), roadMat);
   nsMain.position.set(0, 0.04, -9);
   nsMain.receiveShadow = true;
-  nsMain.userData = { infraId: 'infra-main-roads' };
-  group.add(nsMain);
-
-  // 2. North Approach Cross-Lane (7.5m / 25ft): z = -82, x from -39.75 to +37
-  const northCross = new THREE.Mesh(new THREE.BoxGeometry(77, 0.08, 7.5), roadMat);
-  northCross.position.set(-1.4, 0.038, -82);
-  northCross.receiveShadow = true;
-  northCross.userData = { infraId: 'infra-main-roads' };
-  group.add(northCross);
-
-  // 3. West 7.5m Internal Lane: x = -36, z from -85.75 to +93.75
-  const westLane = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.08, 179.5), roadMat);
-  westLane.position.set(-36, 0.038, 4);
-  westLane.receiveShadow = true;
-  westLane.userData = { infraId: 'infra-main-roads' };
-  group.add(westLane);
-
-  // 4. East 7.5m Internal Lane: x = +36, z from -85.75 to +93.75
-  const eastLane = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.08, 179.5), roadMat);
-  eastLane.position.set(36, 0.038, 4);
-  eastLane.receiveShadow = true;
-  eastLane.userData = { infraId: 'infra-main-roads' };
-  group.add(eastLane);
-
-  // 5. South Turning Loop (7.5m): z = +90, x from -39.75 to +71
-  const southLoop = new THREE.Mesh(new THREE.BoxGeometry(111, 0.08, 7.5), roadMat);
-  southLoop.position.set(15.6, 0.038, 90);
-  southLoop.receiveShadow = true;
-  southLoop.userData = { infraId: 'infra-main-roads' };
-  group.add(southLoop);
-
-  // Turning Cul-de-sac Circle at South-East End
-  const turnaround = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 5.2, 0.08, 24), roadMat);
-  turnaround.position.set(71, 0.039, 90);
-  group.add(turnaround);
+  nsMain.userData = { infraId: 'infra-main-spine-road' };
+  nsMain.layers.enable(1);
+  mainSpineGroup.add(nsMain);
 
   // Center Dashed Markings along Main Spine
   const dashGeo = new THREE.PlaneGeometry(0.22, 2.8);
@@ -1449,44 +1611,80 @@ export function buildRoadNetworkGroup(maxAnisotropy: number): THREE.Group {
   dashMesh.count = dIdx;
   dashMesh.instanceMatrix.needsUpdate = true;
   dashMesh.computeBoundingSphere();
-  group.add(dashMesh);
+  mainSpineGroup.add(dashMesh);
 
-  // Road Width Signs
-  const sign9m = createRoadSignTexture('9m MAIN CENTRAL SPINE (30 FT)', maxAnisotropy);
+  const sign9m = createRoadSignTexture('9m MAIN SPINE (PRELIMINARY)', maxAnisotropy);
   const sign9Mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(8.5, 2.0),
     new THREE.MeshBasicMaterial({ map: sign9m, transparent: true }),
   );
   sign9Mesh.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
   sign9Mesh.position.set(0, 0.11, -35);
-  group.add(sign9Mesh);
-
-  const sign7m = createRoadSignTexture('7.5m INTERNAL LANE (25 FT)', maxAnisotropy);
-  const sign7Mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(7.2, 1.7),
-    new THREE.MeshBasicMaterial({ map: sign7m, transparent: true }),
-  );
-  sign7Mesh.rotation.set(-Math.PI / 2, 0, 0);
-  sign7Mesh.position.set(18, 0.11, 90);
-  group.add(sign7Mesh);
+  mainSpineGroup.add(sign9Mesh);
 
   // Curbs along Main Spine
   [-4.75, 4.75].forEach((cx) => {
     const curb = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.12, 200), sidewalkMat);
     curb.position.set(cx, 0.06, -9);
-    group.add(curb);
+    mainSpineGroup.add(curb);
   });
 
-  return group;
+  // 2. North Approach Cross-Lane (7.5m / 25ft): z = -82, x from -39.75 to +37
+  const northCross = new THREE.Mesh(new THREE.BoxGeometry(77, 0.08, 7.5), roadMat);
+  northCross.position.set(-1.4, 0.038, -82);
+  northCross.receiveShadow = true;
+  northCross.userData = { infraId: 'infra-internal-roads' };
+  northCross.layers.enable(1);
+  internalRoadsGroup.add(northCross);
+
+  // 3. West 7.5m Internal Lane: x = -36, z from -85.75 to +93.75
+  const westLane = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.08, 179.5), roadMat);
+  westLane.position.set(-36, 0.038, 4);
+  westLane.receiveShadow = true;
+  westLane.userData = { infraId: 'infra-internal-roads' };
+  westLane.layers.enable(1);
+  internalRoadsGroup.add(westLane);
+
+  // 4. East 7.5m Internal Lane: x = +36, z from -85.75 to +93.75
+  const eastLane = new THREE.Mesh(new THREE.BoxGeometry(7.5, 0.08, 179.5), roadMat);
+  eastLane.position.set(36, 0.038, 4);
+  eastLane.receiveShadow = true;
+  eastLane.userData = { infraId: 'infra-internal-roads' };
+  eastLane.layers.enable(1);
+  internalRoadsGroup.add(eastLane);
+
+  // 5. South Turning Loop (7.5m): z = +90, x from -39.75 to +71
+  const southLoop = new THREE.Mesh(new THREE.BoxGeometry(111, 0.08, 7.5), roadMat);
+  southLoop.position.set(15.6, 0.038, 90);
+  southLoop.receiveShadow = true;
+  southLoop.userData = { infraId: 'infra-internal-roads' };
+  southLoop.layers.enable(1);
+  internalRoadsGroup.add(southLoop);
+
+  // Turning Cul-de-sac Circle at South-East End
+  const turnaround = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 5.2, 0.08, 24), roadMat);
+  turnaround.position.set(71, 0.039, 90);
+  internalRoadsGroup.add(turnaround);
+
+  const sign7m = createRoadSignTexture('7.5m INTERNAL LANE (PRELIMINARY)', maxAnisotropy);
+  const sign7Mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(7.8, 1.7),
+    new THREE.MeshBasicMaterial({ map: sign7m, transparent: true }),
+  );
+  sign7Mesh.rotation.set(-Math.PI / 2, 0, 0);
+  sign7Mesh.position.set(18, 0.11, 90);
+  internalRoadsGroup.add(sign7Mesh);
+
+  return { mainSpineGroup, internalRoadsGroup };
 }
 
-export function buildParksAndLandscapingGroup(): THREE.Group {
+export function buildParksAndLandscapingGroup(maxAnisotropy = 4): THREE.Group {
   const group = new THREE.Group();
 
   const parkLawnMat = new THREE.MeshStandardMaterial({
-    color: 0x4ade80,
-    emissive: 0x166534,
-    emissiveIntensity: 0.2,
+    color: 0x22c55e,
+    emissive: 0x14532d,
+    emissiveIntensity: 0.22,
     roughness: 0.85,
     metalness: 0.05,
   });
@@ -1497,7 +1695,7 @@ export function buildParksAndLandscapingGroup(): THREE.Group {
     metalness: 0.05,
   });
 
-  // Central Landscaped Park (West Inner 3-slot block: x = -18.3, z = -0.8, 25.5m x 29.5m)
+  // Central Landscaped Park & Playground (West Inner 3-slot block: x = -18.3, z = -0.8, 25.5m x 29.5m)
   const centralPark = new THREE.Mesh(new THREE.BoxGeometry(25.5, 0.22, 29.5), parkLawnMat);
   centralPark.position.set(-18.3, 0.11, -0.8);
   centralPark.receiveShadow = true;
@@ -1505,34 +1703,177 @@ export function buildParksAndLandscapingGroup(): THREE.Group {
   centralPark.layers.enable(1);
   group.add(centralPark);
 
+  // Park perimeter stone curb
+  const parkCurb = new THREE.Mesh(
+    new THREE.BoxGeometry(26.1, 0.14, 30.1),
+    new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.8 }),
+  );
+  parkCurb.position.set(-18.3, 0.05, -0.8);
+  group.add(parkCurb);
+
   // Walking Ring Path inside South Lawn half of Central Park
-  const ringWalk = new THREE.Mesh(new THREE.RingGeometry(4.2, 5.6, 32), walkPathMat);
+  const ringWalk = new THREE.Mesh(new THREE.RingGeometry(4.2, 5.8, 32), walkPathMat);
   ringWalk.rotation.x = -Math.PI / 2;
-  ringWalk.position.set(-18.3, 0.23, 6.2);
+  ringWalk.position.set(-18.3, 0.24, 5.2);
   group.add(ringWalk);
 
-  // Pergola Seating Gazebo in Central Park
+  // Cross walkways connecting gazebo & play court
+  const pathNS = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.04, 15.5), walkPathMat);
+  pathNS.position.set(-18.3, 0.24, 5.2);
+  group.add(pathNS);
+  const pathEW = new THREE.Mesh(new THREE.BoxGeometry(23.2, 0.04, 1.5), walkPathMat);
+  pathEW.position.set(-18.3, 0.24, 5.2);
+  group.add(pathEW);
+
+  // Pergola Seating Gazebo in Central Park (Samrudhi Nagar style)
   const pergolaMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.7 });
-  const gazeboBase = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.3, 0.2, 16), walkPathMat);
-  gazeboBase.position.set(-18.3, 0.3, 6.2);
+  const benchMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.65 });
+  const gazeboBase = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.4, 0.22, 16), walkPathMat);
+  gazeboBase.position.set(-18.3, 0.3, 5.2);
   group.add(gazeboBase);
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.4, 8), pergolaMat);
-    post.position.set(-18.3 + Math.cos(a) * 1.5, 1.5, 6.2 + Math.sin(a) * 1.5);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.5, 8), pergolaMat);
+    post.position.set(-18.3 + Math.cos(a) * 1.7, 1.55, 5.2 + Math.sin(a) * 1.7);
     group.add(post);
   }
-  const gazeboRoof = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 0.15, 8), pergolaMat);
-  gazeboRoof.position.set(-18.3, 2.75, 6.2);
+  const gazeboRoof = new THREE.Mesh(new THREE.ConeGeometry(2.8, 1.3, 6), pergolaMat);
+  gazeboRoof.position.set(-18.3, 3.38, 5.2);
   group.add(gazeboRoof);
 
-  // South-East Landscaped Pocket Garden in the wide trapezoidal corner (x = +64, z = +56)
-  const sePark = new THREE.Mesh(new THREE.BoxGeometry(16, 0.18, 28), parkLawnMat);
-  sePark.position.set(62, 0.09, 54);
+  // Park Benches around walking path
+  [
+    [-11.8, 2.0, 0],
+    [-11.8, 8.2, 0],
+    [-25.0, 2.0, Math.PI],
+  ].forEach(([bx, bz, rotY]) => {
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.48, 2.1), benchMat);
+    bench.position.set(bx, 0.45, bz);
+    bench.rotation.y = rotY;
+    group.add(bench);
+  });
+
+  // Expanded Children's Playground Zone (South-West & South-Center of Central Park)
+  const playCourt = new THREE.Mesh(
+    new THREE.BoxGeometry(11.6, 0.08, 6.2),
+    new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.72 }),
+  );
+  playCourt.position.set(-22.2, 0.25, 10.6);
+  playCourt.userData = { infraId: 'infra-central-park' };
+  playCourt.layers.enable(1);
+  group.add(playCourt);
+
+  const safetyMat = new THREE.Mesh(
+    new THREE.BoxGeometry(10.6, 0.04, 5.2),
+    new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.8 }),
+  );
+  safetyMat.position.set(-22.2, 0.3, 10.6);
+  group.add(safetyMat);
+
+  const slideMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.32, metalness: 0.2 });
+  const swingMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.3 });
+  const greenPlayMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.35, metalness: 0.25 });
+
+  // Multi-activity Play Tower + Sloped Slide
+  const playTower = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.4, 1.8), swingMat);
+  playTower.position.set(-26.1, 1.45, 10.4);
+  playTower.castShadow = true;
+  group.add(playTower);
+  const towerRoof = new THREE.Mesh(new THREE.ConeGeometry(1.55, 1.1, 4), slideMat);
+  towerRoof.rotation.y = Math.PI / 4;
+  towerRoof.position.set(-26.1, 3.2, 10.4);
+  group.add(towerRoof);
+  const slideChute = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.16, 0.85), slideMat);
+  slideChute.rotation.z = -0.55;
+  slideChute.position.set(-24.2, 1.2, 10.4);
+  group.add(slideChute);
+
+  // Double Swing A-Frame
+  const swingTopBar = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 3.4, 8), pergolaMat);
+  swingTopBar.rotation.z = Math.PI / 2;
+  swingTopBar.position.set(-21.3, 2.65, 10.4);
+  group.add(swingTopBar);
+  [-22.9, -19.7].forEach((sx) => {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 2.6, 8), swingMat);
+    leg.position.set(sx, 1.45, 10.4);
+    group.add(leg);
+  });
+  [-21.9, -20.7].forEach((sx) => {
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.1, 0.38), slideMat);
+    seat.position.set(sx, 0.85, 10.4);
+    group.add(seat);
+  });
+
+  // Seesaw & Merry-Go-Round Spinner
+  const seesawBoard = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.12, 0.42), greenPlayMat);
+  seesawBoard.rotation.z = 0.18;
+  seesawBoard.position.set(-18.0, 0.85, 9.5);
+  group.add(seesawBoard);
+  const spinner = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 0.16, 16), swingMat);
+  spinner.position.set(-18.1, 0.45, 11.7);
+  group.add(spinner);
+
+  // Central Park & Playground Crisp 3D Label
+  const parkLabelTex = createRoadSignTexture('CENTRAL PARK & PLAYGROUND', maxAnisotropy);
+  const parkLabel = new THREE.Mesh(
+    new THREE.PlaneGeometry(11.0, 2.0),
+    new THREE.MeshBasicMaterial({ map: parkLabelTex, transparent: true }),
+  );
+  parkLabel.rotation.x = -Math.PI / 2;
+  parkLabel.position.set(-13.6, 0.28, 12.2);
+  group.add(parkLabel);
+
+  // South-East Landscaped Pocket Park + Badminton Court + Decorative Fountain Plaza
+  const sePark = new THREE.Mesh(new THREE.BoxGeometry(18, 0.2, 30), parkLawnMat);
+  sePark.position.set(62, 0.1, 54);
   sePark.receiveShadow = true;
   sePark.userData = { infraId: 'infra-central-park' };
   sePark.layers.enable(1);
   group.add(sePark);
+
+  // Multi-Play / Badminton Court in North Half of SE Park
+  const courtPad = new THREE.Mesh(
+    new THREE.BoxGeometry(11.4, 0.08, 7.0),
+    new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.7 }),
+  );
+  courtPad.position.set(62, 0.24, 45.2);
+  courtPad.userData = { infraId: 'infra-central-park' };
+  courtPad.layers.enable(1);
+  group.add(courtPad);
+  const courtBorder = new THREE.Mesh(
+    new THREE.BoxGeometry(11.8, 0.05, 7.4),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 }),
+  );
+  courtBorder.position.set(62, 0.22, 45.2);
+  group.add(courtBorder);
+  const netMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 1.25, 6.8),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.85 }),
+  );
+  netMesh.position.set(62, 0.9, 45.2);
+  group.add(netMesh);
+
+  const fountainRim = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.7, 0.42, 24), walkPathMat);
+  fountainRim.position.set(62, 0.34, 57.5);
+  group.add(fountainRim);
+  const fountainWater = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.85, 2.85, 0.24, 24),
+    new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.5, roughness: 0.15 }),
+  );
+  fountainWater.position.set(62, 0.46, 57.5);
+  group.add(fountainWater);
+  const fountainJet = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.8, 12), fountainWater.material);
+  fountainJet.position.set(62, 1.32, 57.5);
+  group.add(fountainJet);
+
+  const seParkLabelTex = createRoadSignTexture('PLAYGROUND & FOUNTAIN PARK', maxAnisotropy);
+  const seParkLabel = new THREE.Mesh(
+    new THREE.PlaneGeometry(11.5, 2.0),
+    new THREE.MeshBasicMaterial({ map: seParkLabelTex, transparent: true }),
+  );
+  seParkLabel.rotation.x = -Math.PI / 2;
+  seParkLabel.position.set(62, 0.26, 65.5);
+  group.add(seParkLabel);
 
   // Instanced Multi-Part Avenue & Park Trees
   const treeCoords: [number, number][] = [
@@ -1605,31 +1946,40 @@ export function buildParksAndLandscapingGroup(): THREE.Group {
   return group;
 }
 
-// --- VISIBLE INTERNAL PIPELINES (WATER + DRAINAGE) ---
+// --- VISIBLE INTERNAL PIPELINES (WATER / UNDERGROUND DRAINAGE / STORMWATER CHANNELS) ---
 export function buildInternalPipelineNetwork(
   colorHex: number,
   yDepth: number,
   offsetFromCenter: number,
   infraId: string,
-  kind: 'water' | 'drainage',
+  kind: 'water' | 'underground-drainage' | 'stormwater-surface',
 ): THREE.Group {
   const group = new THREE.Group();
   const pipeMat = new THREE.MeshStandardMaterial({
     color: colorHex,
     emissive: colorHex,
-    emissiveIntensity: 0.7,
-    roughness: 0.25,
-    metalness: 0.65,
+    emissiveIntensity: kind === 'stormwater-surface' ? 0.14 : 0.72,
+    roughness: 0.35,
+    metalness: 0.55,
   });
 
   const makePipe = (x1: number, z1: number, x2: number, z2: number, radius: number, yVal = yDepth) => {
     const dx = x2 - x1;
     const dz = z2 - z1;
     const len = Math.hypot(dx, dz);
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 10), pipeMat);
+    const mesh = new THREE.Mesh(
+      kind === 'stormwater-surface'
+        ? new THREE.BoxGeometry(len, 0.1, radius * 2.2)
+        : new THREE.CylinderGeometry(radius, radius, len, 10),
+      pipeMat,
+    );
     mesh.position.set((x1 + x2) / 2, yVal, (z1 + z2) / 2);
-    mesh.rotation.z = Math.PI / 2;
-    mesh.rotation.y = -Math.atan2(dz, dx);
+    if (kind === 'stormwater-surface') {
+      mesh.rotation.y = -Math.atan2(dz, dx);
+    } else {
+      mesh.rotation.z = Math.PI / 2;
+      mesh.rotation.y = -Math.atan2(dz, dx);
+    }
     mesh.userData = { infraId };
     mesh.layers.enable(1);
     group.add(mesh);
@@ -1638,22 +1988,15 @@ export function buildInternalPipelineNetwork(
   const ox = offsetFromCenter;
   const oz = offsetFromCenter;
 
-  // Main Spine Pipeline (along Main 9m Spine shoulder)
-  makePipe(ox, -104, ox, 90 + oz, 0.22);
-  // North Approach Pipeline
+  makePipe(ox, -104, ox, 90 + oz, kind === 'stormwater-surface' ? 0.2 : 0.22);
   makePipe(-36 + ox, -82 + oz, 36 + ox, -82 + oz, 0.18);
-  // West Lane Pipeline
   makePipe(-36 + ox, -82 + oz, -36 + ox, 90 + oz, 0.18);
-  // East Lane Pipeline
   makePipe(36 + ox, -82 + oz, 36 + ox, 90 + oz, 0.18);
-  // South Turning Loop Pipeline
   makePipe(-36 + ox, 90 + oz, 68, 90 + oz, 0.18);
 
   if (kind === 'water') {
-    // Feeder tie-in from Overhead Water Tank (x = 47.5, z = -10.9) to East Lane
     makePipe(36 + ox, -10.9, 44.5, -10.9, 0.22);
 
-    // Visible Plot-Level Water Tap Stubs / Riser Valves along road shoulders so pipeline connections are clear!
     const riserGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.52, 8);
     const branchGeo = new THREE.CylinderGeometry(0.08, 0.08, 2.2, 8);
     const branchCoords: [number, number, number][] = [];
@@ -1680,8 +2023,7 @@ export function buildInternalPipelineNetwork(
     branches.computeBoundingSphere();
     risers.userData = { infraId };
     group.add(risers, branches);
-  } else {
-    // Stormwater Inspection Manhole Chambers protruding cleanly to road-shoulder surface (+0.11m)
+  } else if (kind === 'underground-drainage') {
     const chamberGeo = new THREE.CylinderGeometry(0.48, 0.48, Math.abs(yDepth) + 0.16, 12);
     const chamberPoints: [number, number][] = [];
     for (let z = -82; z <= 90; z += 17.2) {
@@ -1701,12 +2043,57 @@ export function buildInternalPipelineNetwork(
     chambers.userData = { infraId };
     chambers.layers.enable(1);
     group.add(chambers);
+  } else {
+    // Surface stormwater inspection catch-basins
+    const coverGeo = new THREE.BoxGeometry(0.85, 0.14, 0.85);
+    const coverPoints: [number, number][] = [];
+    for (let z = -82; z <= 90; z += 21.5) {
+      coverPoints.push([ox, z], [-36 + ox, z], [36 + ox, z]);
+    }
+    const covers = new THREE.InstancedMesh(coverGeo, pipeMat, coverPoints.length);
+    const dummy = new THREE.Object3D();
+    coverPoints.forEach(([cx, cz], idx) => {
+      dummy.position.set(cx, 0.12, cz);
+      dummy.updateMatrix();
+      covers.setMatrixAt(idx, dummy.matrix);
+    });
+    covers.instanceMatrix.needsUpdate = true;
+    covers.computeBoundingSphere();
+    covers.userData = { infraId };
+    covers.layers.enable(1);
+    group.add(covers);
   }
 
   return group;
 }
 
-// --- VISIBLE OVERHEAD ELECTRICITY LINE, POLES, CROSS-ARMS & STREETLIGHTS ---
+function getAllRoadPoleCoords(): [number, number][] {
+  const spineEastPoles: [number, number][] = [];
+  for (let z = -104; z <= 90; z += 21.5) spineEastPoles.push([4.9, z]);
+  const westLanePoles: [number, number][] = [];
+  for (let z = -82; z <= 90; z += 21.5) westLanePoles.push([-31.8, z]);
+  const eastLanePoles: [number, number][] = [];
+  for (let z = -82; z <= 90; z += 21.5) eastLanePoles.push([40.2, z]);
+  const northCrossPoles: [number, number][] = [
+    [-31.8, -82], [-18, -82], [4.9, -82], [22, -82], [40.2, -82],
+  ];
+  const southLoopPoles: [number, number][] = [
+    [-31.8, 90], [-14, 90], [4.9, 90], [22, 90], [40.2, 90], [56, 90], [68, 90],
+  ];
+  const subFeedPoles: [number, number][] = [
+    [40.2, -0.8], [45.5, -0.8],
+  ];
+  return [
+    ...spineEastPoles,
+    ...westLanePoles,
+    ...eastLanePoles,
+    ...northCrossPoles,
+    ...southLoopPoles,
+    ...subFeedPoles,
+  ];
+}
+
+// --- ELECTRICITY POLES & OVERHEAD CONDUCTOR LINES ---
 export function buildElectricityNetworkGroup(): THREE.Group {
   const group = new THREE.Group();
 
@@ -1718,23 +2105,13 @@ export function buildElectricityNetworkGroup(): THREE.Group {
     roughness: 0.25,
     metalness: 0.7,
   });
-  const headMat = new THREE.MeshStandardMaterial({
-    color: 0xfef08a,
-    emissive: 0xfacc15,
-    emissiveIntensity: 1.4,
-    roughness: 0.2,
-  });
 
-  // Pole Runs (forming connected overhead 3-phase power lines from Substation at (47.5, -0.8))
   const spineEastPoles: [number, number][] = [];
   for (let z = -104; z <= 90; z += 21.5) spineEastPoles.push([4.9, z]);
-
   const westLanePoles: [number, number][] = [];
   for (let z = -82; z <= 90; z += 21.5) westLanePoles.push([-31.8, z]);
-
   const eastLanePoles: [number, number][] = [];
   for (let z = -82; z <= 90; z += 21.5) eastLanePoles.push([40.2, z]);
-
   const northCrossPoles: [number, number][] = [
     [-31.8, -82], [-18, -82], [4.9, -82], [22, -82], [40.2, -82],
   ];
@@ -1745,19 +2122,10 @@ export function buildElectricityNetworkGroup(): THREE.Group {
     [40.2, -0.8], [45.5, -0.8],
   ];
 
-  const allPoles = [
-    ...spineEastPoles,
-    ...westLanePoles,
-    ...eastLanePoles,
-    ...northCrossPoles,
-    ...southLoopPoles,
-    ...subFeedPoles,
-  ];
-
+  const allPoles = getAllRoadPoleCoords();
   const count = allPoles.length;
   const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.17, 6.2, 8), poleMat, count);
   const crossArms = new THREE.InstancedMesh(new THREE.BoxGeometry(1.5, 0.12, 0.14), poleMat, count);
-  const lampHeads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.65, 0.14, 0.28), headMat, count);
   const dummy = new THREE.Object3D();
 
   allPoles.forEach(([px, pz], i) => {
@@ -1769,23 +2137,20 @@ export function buildElectricityNetworkGroup(): THREE.Group {
     dummy.position.set(px, 5.95, pz);
     dummy.updateMatrix();
     crossArms.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(px + (px > 0 ? -0.42 : 0.42), 4.75, pz);
-    dummy.updateMatrix();
-    lampHeads.setMatrixAt(i, dummy.matrix);
   });
 
   poles.instanceMatrix.needsUpdate = true;
   crossArms.instanceMatrix.needsUpdate = true;
-  lampHeads.instanceMatrix.needsUpdate = true;
   poles.computeBoundingSphere();
   crossArms.computeBoundingSphere();
-  lampHeads.computeBoundingSphere();
   poles.userData = { infraId: 'infra-electricity' };
   poles.layers.enable(1);
-  group.add(poles, crossArms, lampHeads);
+  group.add(poles, crossArms);
 
-  // Connect consecutive poles with 3 visible overhead conductor wires
+  const overheadWiresGroup = new THREE.Group();
+  overheadWiresGroup.name = 'elecOverheadWires';
+  group.add(overheadWiresGroup);
+
   const connectPoleChain = (chain: [number, number][]) => {
     for (let i = 0; i < chain.length - 1; i++) {
       const [x1, z1] = chain[i];
@@ -1804,7 +2169,7 @@ export function buildElectricityNetworkGroup(): THREE.Group {
         wire.rotation.y = -Math.atan2(dz, dx);
         wire.userData = { infraId: 'infra-electricity' };
         wire.layers.enable(1);
-        group.add(wire);
+        overheadWiresGroup.add(wire);
       });
     }
   };
@@ -1816,30 +2181,114 @@ export function buildElectricityNetworkGroup(): THREE.Group {
   connectPoleChain(southLoopPoles);
   connectPoleChain(subFeedPoles);
 
-  // Underground Power Feeder Ducts as well (visible in X-Ray mode at y = -0.85m)
+  return group;
+}
+
+// --- SEPARATE STREET LIGHTING LAYER ---
+export function buildStreetLightingGroup(): THREE.Group {
+  const group = new THREE.Group();
+  const armMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.75 });
+  const headMat = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xfacc15,
+    emissiveIntensity: 1.45,
+    roughness: 0.2,
+  });
+
+  const allPoles = getAllRoadPoleCoords();
+  const count = allPoles.length;
+  const arms = new THREE.InstancedMesh(new THREE.BoxGeometry(0.85, 0.08, 0.08), armMat, count);
+  const lampHeads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.7, 0.14, 0.3), headMat, count);
+  const dummy = new THREE.Object3D();
+
+  allPoles.forEach(([px, pz], i) => {
+    const dir = px > 0 ? -1 : 1;
+    dummy.position.set(px + dir * 0.35, 4.78, pz);
+    dummy.rotation.set(0, 0, dir * 0.14);
+    dummy.updateMatrix();
+    arms.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(px + dir * 0.72, 4.82, pz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.updateMatrix();
+    lampHeads.setMatrixAt(i, dummy.matrix);
+  });
+
+  arms.instanceMatrix.needsUpdate = true;
+  lampHeads.instanceMatrix.needsUpdate = true;
+  arms.computeBoundingSphere();
+  lampHeads.computeBoundingSphere();
+  lampHeads.userData = { infraId: 'infra-street-lighting' };
+  lampHeads.layers.enable(1);
+  group.add(arms, lampHeads);
+  return group;
+}
+
+// --- UNDERGROUND UTILITY CONDUITS LAYER ---
+export function buildUndergroundConduitsGroup(): THREE.Group {
+  const group = new THREE.Group();
   const conduitMat = new THREE.MeshStandardMaterial({
-    color: 0xf59e0b,
+    color: 0xf97316,
     emissive: 0xd97706,
-    emissiveIntensity: 0.45,
-    roughness: 0.35,
+    emissiveIntensity: 0.65,
+    roughness: 0.32,
     metalness: 0.6,
   });
+
   const addConduit = (x1: number, z1: number, x2: number, z2: number) => {
     const dx = x2 - x1;
     const dz = z2 - z1;
     const len = Math.hypot(dx, dz);
-    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, len, 8), conduitMat);
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, len, 8), conduitMat);
     c.position.set((x1 + x2) / 2, -0.85, (z1 + z2) / 2);
     c.rotation.z = Math.PI / 2;
     c.rotation.y = -Math.atan2(dz, dx);
-    c.userData = { infraId: 'infra-electricity' };
+    c.userData = { infraId: 'infra-underground-pipelines' };
+    c.layers.enable(1);
     group.add(c);
   };
+
   addConduit(4.1, -104, 4.1, 90);
   addConduit(-32.5, -82, -32.5, 90);
   addConduit(39.5, -82, 39.5, 90);
   addConduit(-32.5, -82, 39.5, -82);
   addConduit(-32.5, 90, 68, 90);
+
+  return group;
+}
+
+// --- OTHER INFRASTRUCTURE (RAINWATER HARVESTING PITS & WAYFINDING) ---
+export function buildOtherInfraGroup(): THREE.Group {
+  const group = new THREE.Group();
+  const pitMat = new THREE.MeshStandardMaterial({
+    color: 0x14b8a6,
+    emissive: 0x0f766e,
+    emissiveIntensity: 0.45,
+    roughness: 0.4,
+    metalness: 0.35,
+  });
+  const pitRimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.7 });
+
+  const pitPositions: [number, number][] = [
+    [-25.5, 14],
+    [54.5, 68],
+    [-40, 86],
+    [32, -78],
+  ];
+
+  pitPositions.forEach(([px, pz]) => {
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.55, 0.25, 16), pitRimMat);
+    rim.position.set(px, 0.14, pz);
+    rim.userData = { infraId: 'infra-other' };
+    rim.layers.enable(1);
+    group.add(rim);
+
+    const grill = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.28, 16), pitMat);
+    grill.position.set(px, 0.16, pz);
+    grill.userData = { infraId: 'infra-other' };
+    grill.layers.enable(1);
+    group.add(grill);
+  });
 
   return group;
 }

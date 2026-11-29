@@ -15,7 +15,7 @@ const NAV_TABS: { id: WorkspaceTab; label: string }[] = [
   { id: 'plots', label: 'Plots Table' },
   { id: 'phases', label: 'Phases' },
   { id: 'location', label: 'Location & Access' },
-  { id: 'reports', label: 'Reports' },
+  { id: 'reports', label: 'Reports & Audit' },
 ];
 
 export const TopNavBar: React.FC<TopNavBarProps> = ({
@@ -33,20 +33,25 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   };
 
   return (
-    <header className="relative z-30 flex items-center justify-between gap-4 px-4 lg:px-6 h-14 bg-[#070f24]/95 border-b border-cyan-500/20 shrink-0">
+    <header className="relative z-30 flex items-center justify-between gap-4 px-4 lg:px-6 h-14 bg-[#051822]/95 border-b border-teal-400/20 shrink-0">
       {/* Zone 1: Brand Title */}
       <button
         type="button"
         onClick={() => onChangeTab('township3d')}
-        className="text-left text-base lg:text-lg font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0 hover:text-cyan-300 transition-colors"
+        className="flex items-center gap-2 text-left whitespace-nowrap shrink-0 group"
       >
-        Jalgaon Township
+        <span className="text-base lg:text-lg font-semibold tracking-tight text-slate-100 group-hover:text-teal-300 transition-colors">
+          Samrudhi Nagar
+        </span>
+        <span className="hidden xl:inline text-xs font-medium text-teal-300/80">
+          · HoloPlan Jalgaon (Preliminary)
+        </span>
       </button>
 
       {/* Zone 2: Navigation Links */}
       <nav
         aria-label="Workspace views"
-        className="flex items-center gap-1 lg:gap-4 overflow-x-auto no-scrollbar py-1"
+        className="flex items-center gap-1 lg:gap-3 overflow-x-auto no-scrollbar py-1"
       >
         {NAV_TABS.map((tab) => {
           const isActive = activeTab === tab.id;

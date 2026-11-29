@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AdvancedMarker,
   APIProvider,
@@ -9,22 +9,42 @@ import {
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
-import { AlertTriangle, Compass, MapPin, ShieldAlert } from 'lucide-react';
-import { AccessScenario } from '../types/township';
+import { AlertTriangle, Compass, FileUp, MapPin, ShieldAlert, Trash2 } from 'lucide-react';
+import {
+  AccessScenario,
+  AccessVerificationStatus,
+  ProjectMetadata,
+} from '../types/township';
+import {
+  GeodesicBoundaryMetrics,
+  OFFICIAL_PLANNING_ACRES,
+  OFFICIAL_PLANNING_SQFT,
+  OFFICIAL_PLANNING_SQM,
+  parseBoundaryFileText,
+  REFERENCE_KML_ACRES,
+} from '../utils/geospatial';
 
 interface LocationAccessViewProps {
+  metadata: ProjectMetadata;
   scenarios: AccessScenario[];
   activeScenarioId: string;
-  indicativeSiteLatLng: { lat: number; lng: number } | null;
-  siteBoundaryVerified: boolean;
+  boundaryMetrics: GeodesicBoundaryMetrics | null;
+  totalPlots: number;
+  plotsInsideBoundaryCount: number;
   onSelectScenario: (id: string) => void;
   onUpdateScenario: (id: string, patch: Partial<AccessScenario>) => void;
-  onSetIndicativeSite: (pos: { lat: number; lng: number } | null) => void;
-  onToggleSiteVerified: (verified: boolean) => void;
+  onUpdateMetadata: (patch: Partial<ProjectMetadata>, auditDesc?: string) => void;
 }
 
-// Neutral fallback view center in Jalgaon district until Places API resolves KBCNMU Main Gate
 const JALGAON_VIEW_CENTER = { lat: 21.0077, lng: 75.5626 };
+
+const ACCESS_STATUS_OPTIONS: AccessVerificationStatus[] = [
+  'Not Checked',
+  'Under Verification',
+  'Verified',
+  'Not Available',
+  'Requires Legal Review',
+];
 
 interface ResolvedLandmark {
   name: string;
@@ -34,17 +54,31 @@ interface ResolvedLandmark {
 
 const AccessMapInner: React.FC<{
   indicativeSiteLatLng: { lat: number; lng: number } | null;
+  uploadedKmlPolygon: { lat: number; lng: number }[] | null;
+  siteBoundaryVerified: boolean;
   activeScenario: AccessScenario;
   onPlaceSitePin: (pos: { lat: number; lng: number }) => void;
   onLandmarkResolved: (lm: ResolvedLandmark | null) => void;
-}> = ({ indicativeSiteLatLng, activeScenario, onPlaceSitePin, onLandmarkResolved }) => {
+}> = ({
+  indicativeSiteLatLng,
+  uploadedKmlPolygon,
+  siteBoundaryVerified,
+  activeScenario,
+  onPlaceSitePin,
+  onLandmarkResolved,
+}) => {
   const map = useMap();
   const placesLib = useMapsLibrary('places');
   const mapsLib = useMapsLibrary('maps');
+  const coreLib = useMapsLibrary('core');
   const [kbcnmu, setKbcnmu] = useState<ResolvedLandmark | null>(null);
-  const [nearestRoadInfo, setNearestRoadInfo] = useState<string>('Search KBCNMU area to inspect public roads');
+  const [nearestRoadInfo, setNearestRoadInfo] = useState<string>(
+    'Locating KBCNMU Main Gate to inspect public roads...',
+  );
   const [infoOpen, setInfoOpen] = useState(false);
   const [markerRef, marker] = useAdvancedMarkerRef();
+  const hasKmlPolygonRef = useRef(Boolean(uploadedKmlPolygon && uploadedKmlPolygon.length >= 3));
+  hasKmlPolygonRef.current = Boolean(uploadedKmlPolygon && uploadedKmlPolygon.length >= 3);
 
   // Locate KBCNMU Main Gate via modern Places API (New) Place.searchByText
   useEffect(() => {
@@ -69,16 +103,22 @@ const AccessMapInner: React.FC<{
           };
           setKbcnmu(resolved);
           onLandmarkResolved(resolved);
-          map.setCenter(loc);
-          map.setZoom(15);
-          setNearestRoadInfo('KBCNMU Main Gate located via Google Maps Places API. Click map to place your unverified 7-acre parcel reference pin.');
+          if (!hasKmlPolygonRef.current) {
+            map.setCenter(loc);
+            map.setZoom(15);
+          }
+          setNearestRoadInfo(
+            'KBCNMU Main Gate located via Google Maps Places API. Click map to place an unverified parcel reference pin or upload a KML/GeoJSON boundary.',
+          );
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('OVER_QUERY_LIMIT')) {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
         }
-        setNearestRoadInfo('Unable to resolve landmark automatically; pan/zoom Jalgaon manually and click map to place unverified site pin.');
+        setNearestRoadInfo(
+          'Unable to resolve landmark automatically; pan/zoom Jalgaon manually and click map to place unverified site pin.',
+        );
       }
     };
 
@@ -88,15 +128,41 @@ const AccessMapInner: React.FC<{
     };
   }, [placesLib, map, onLandmarkResolved]);
 
-  // Draw hypothetical unverified access corridor preview line on the map when user places an indicative site pin
+  // Render uploaded KML / GeoJSON survey polygon (labeled UNVERIFIED / REQUIRES SURVEY)
+  useEffect(() => {
+    if (!map || !mapsLib || !uploadedKmlPolygon || uploadedKmlPolygon.length < 3) return;
+
+    const polygon = new mapsLib.Polygon({
+      paths: uploadedKmlPolygon,
+      strokeColor: siteBoundaryVerified ? '#22c55e' : '#f59e0b',
+      strokeOpacity: 0.95,
+      strokeWeight: 2.5,
+      fillColor: siteBoundaryVerified ? '#22c55e' : '#f59e0b',
+      fillOpacity: 0.18,
+      map,
+    });
+
+    if (coreLib?.LatLngBounds) {
+      const bounds = new coreLib.LatLngBounds();
+      uploadedKmlPolygon.forEach((pt) => bounds.extend(pt));
+      map.fitBounds(bounds, 40);
+    }
+
+    return () => {
+      polygon.setMap(null);
+    };
+  }, [map, mapsLib, coreLib, uploadedKmlPolygon, siteBoundaryVerified]);
+
+  // Draw hypothetical unverified access corridor preview line on the map
   useEffect(() => {
     if (!map || !mapsLib || !indicativeSiteLatLng) return;
 
-    // Approximate offset endpoint along scenario bearing & length
     const rad = (activeScenario.bearingDeg * Math.PI) / 180;
     const meters = activeScenario.corridorLengthM;
     const dLat = (meters * Math.cos(rad)) / 111320;
-    const dLng = (meters * Math.sin(rad)) / (111320 * Math.cos((indicativeSiteLatLng.lat * Math.PI) / 180));
+    const dLng =
+      (meters * Math.sin(rad)) /
+      (111320 * Math.cos((indicativeSiteLatLng.lat * Math.PI) / 180));
 
     const endPt = {
       lat: indicativeSiteLatLng.lat + dLat,
@@ -106,13 +172,12 @@ const AccessMapInner: React.FC<{
     const line = new mapsLib.Polyline({
       path: [indicativeSiteLatLng, endPt],
       geodesic: true,
-      strokeColor: activeScenario.legalStatus === 'VERIFIED_DOCUMENTED' ? '#22c55e' : '#f97316',
+      strokeColor: activeScenario.legalStatus === 'Verified' ? '#22c55e' : '#f97316',
       strokeOpacity: 0.9,
       strokeWeight: 4,
       map,
     });
 
-    // Indicative conceptual 7-acre study circle (169m diameter ~ 28,328 sq.m) — explicitly unverified boundary
     const studyFootprint = new mapsLib.Circle({
       center: indicativeSiteLatLng,
       radius: 95,
@@ -120,7 +185,7 @@ const AccessMapInner: React.FC<{
       strokeOpacity: 0.85,
       strokeWeight: 2,
       fillColor: '#06b6d4',
-      fillOpacity: 0.14,
+      fillOpacity: 0.12,
       map,
     });
 
@@ -142,7 +207,7 @@ const AccessMapInner: React.FC<{
 
   return (
     <div className="space-y-2">
-      <div className="h-[440px] lg:h-[540px] w-full rounded-xl overflow-hidden border border-cyan-500/30">
+      <div className="h-[440px] lg:h-[520px] w-full rounded-xl overflow-hidden border border-cyan-500/30">
         <GoogleMap
           defaultCenter={JALGAON_VIEW_CENTER}
           defaultZoom={14}
@@ -194,57 +259,246 @@ const AccessMapInner: React.FC<{
 };
 
 export const LocationAccessView: React.FC<LocationAccessViewProps> = ({
+  metadata,
   scenarios,
   activeScenarioId,
-  indicativeSiteLatLng,
-  siteBoundaryVerified,
+  boundaryMetrics,
+  totalPlots,
+  plotsInsideBoundaryCount,
   onSelectScenario,
   onUpdateScenario,
-  onSetIndicativeSite,
-  onToggleSiteVerified,
+  onUpdateMetadata,
 }) => {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
   const activeScenario = scenarios.find((s) => s.id === activeScenarioId) || scenarios[0];
   const [resolvedLandmark, setResolvedLandmark] = useState<ResolvedLandmark | null>(null);
+  const [kmlMessage, setKmlMessage] = useState<{ text: string; isError?: boolean } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleBoundaryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseBoundaryFileText(file.name, text);
+      if (!parsed.ok) {
+        setKmlMessage({ text: parsed.error, isError: true });
+        return;
+      }
+      onUpdateMetadata(
+        {
+          uploadedKmlPolygon: parsed.points,
+          uploadedKmlName: file.name,
+          indicativeSiteLatLng: parsed.points[0],
+        },
+        `Uploaded ${parsed.sourceType} boundary "${file.name}" (${parsed.points.length} vertices, raw geometry preserved without scaling — UNVERIFIED / REQUIRES SURVEY).`,
+      );
+      setKmlMessage({
+        text: `Loaded ${parsed.sourceType} "${file.name}" (${parsed.points.length} vertices) onto Google Maps & 3D Viewport — raw geometry preserved without scaling.`,
+      });
+    } catch {
+      setKmlMessage({ text: 'Failed to read boundary file.', isError: true });
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
 
   return (
     <div className="h-full overflow-y-auto p-4 lg:p-6 bg-[#050a18]">
       <div className="max-w-7xl mx-auto space-y-5 pb-12">
-        {/* Strict Access Unresolved Alert */}
-        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-400/40 flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
+        {/* Strict Access & Boundary Verification Banner */}
+        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-400/40 flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3 max-w-3xl">
             <AlertTriangle className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
             <div className="space-y-1 text-xs">
               <div className="font-semibold text-amber-200">
-                Road Access Status: UNRESOLVED / UNVERIFIED
+                Primary Legal Road Access Status: {metadata.accessVerificationStatus.toUpperCase()}
               </div>
               <p className="text-amber-100/85 leading-relaxed">
-                Existing road access is recorded as &ldquo;No road nearby&rdquo;. This tool does not assume an access corridor exists or that neighbouring agricultural/private land can legally be crossed. Mark access verified only after registered easement/ROW documentation and licensed survey.
+                Existing access is recorded as &ldquo;{metadata.existingRoadAccess}&rdquo;. Aerial imagery and uploaded KML polygons are NOT legally verified cadastral boundaries and do NOT confirm legal road access or right-of-way across neighbouring parcels.
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => onToggleSiteVerified(!siteBoundaryVerified)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-lg border shrink-0 transition-colors ${
-              siteBoundaryVerified
-                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-amber-400/50'
-            }`}
-          >
-            {siteBoundaryVerified ? 'Survey Boundary Marked Confirmed' : 'Boundary Status: UNVERIFIED'}
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <select
+              value={metadata.accessVerificationStatus}
+              onChange={(e) =>
+                onUpdateMetadata(
+                  { accessVerificationStatus: e.target.value as AccessVerificationStatus },
+                  `Primary access status changed to "${e.target.value}".`,
+                )
+              }
+              aria-label="Primary access verification status"
+              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-amber-400/40 bg-slate-950 text-amber-200"
+            >
+              {ACCESS_STATUS_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  Access: {opt}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateMetadata(
+                  { siteBoundaryVerified: !metadata.siteBoundaryVerified },
+                  `Site boundary verification toggled to ${!metadata.siteBoundaryVerified ? 'Survey Confirmed' : 'UNVERIFIED'}.`,
+                )
+              }
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                metadata.siteBoundaryVerified
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                  : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-amber-400/50'
+              }`}
+            >
+              {metadata.siteBoundaryVerified
+                ? 'Survey Boundary Confirmed'
+                : 'Boundary Status: UNVERIFIED (Conceptual)'}
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left: Google Maps Platform Interactive Satellite View */}
+          {/* Left: Google Maps Platform Satellite + KML Boundary Overlay */}
           <div className="lg:col-span-7 space-y-3">
+            {/* KML / GeoJSON Boundary Upload Bar */}
+            <div className="p-3 rounded-xl bg-[#0a132c] border border-cyan-500/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2">
+                <FileUp className="w-4 h-4 text-cyan-400 shrink-0" />
+                <div>
+                  <span className="font-semibold text-white">Upload KML / GeoJSON Parcel Boundary</span>
+                  <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] bg-amber-500/15 text-amber-300 border border-amber-400/30">
+                    REQUIRES SURVEY
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".kml,.geojson,.json"
+                  onChange={handleBoundaryUpload}
+                  className="text-[11px] text-slate-300 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-medium file:bg-cyan-500/20 file:text-cyan-200 hover:file:bg-cyan-500/30"
+                />
+                {metadata.uploadedKmlPolygon && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateMetadata(
+                        { uploadedKmlPolygon: null, uploadedKmlName: null },
+                        'Cleared uploaded KML/GeoJSON parcel polygon and restored conceptual boundary placeholder.',
+                      );
+                      setKmlMessage({
+                        text: 'Removed uploaded boundary polygon. Restored conceptual 7-acre placeholder.',
+                      });
+                    }}
+                    title="Remove uploaded polygon"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 text-slate-300 hover:text-rose-300 border border-slate-700"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Remove</span>
+                  </button>
+                )}
+              </div>
+              {kmlMessage && (
+                <div
+                  className={`w-full text-[11px] pt-1 ${
+                    kmlMessage.isError ? 'text-rose-300' : 'text-cyan-300'
+                  }`}
+                >
+                  {kmlMessage.text}
+                </div>
+              )}
+              {metadata.uploadedKmlName && (
+                <div className="w-full text-[11px] text-amber-200">
+                  Active Map & 3D Boundary: <strong>{metadata.uploadedKmlName}</strong> (UNVERIFIED / REQUIRES SURVEY)
+                </div>
+              )}
+            </div>
+
+            {/* Official 7.00 Acre vs KML Boundary Discrepancy Reconciliation Card */}
+            <div className="p-3.5 rounded-xl bg-[#0a132c] border border-amber-400/35 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-amber-200">
+                  Boundary Area Discrepancy & Reconciliation (Official vs. KML)
+                </span>
+                <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-amber-500/15 text-amber-300 border border-amber-400/30">
+                  {metadata.siteBoundaryVerified ? 'SURVEY CONFIRMED' : 'REQUIRES SURVEY'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                <div className="p-2 rounded bg-slate-900/80 border border-slate-800">
+                  <div className="text-slate-400">Official Planning Area</div>
+                  <div className="font-semibold font-mono-tabular text-cyan-300 mt-0.5">
+                    {OFFICIAL_PLANNING_ACRES.toFixed(2)} Acres
+                  </div>
+                  <div className="text-slate-400 font-mono-tabular">
+                    {OFFICIAL_PLANNING_SQFT.toLocaleString('en-IN')} sq.ft. · {OFFICIAL_PLANNING_SQM.toLocaleString('en-IN')} sq.m.
+                  </div>
+                </div>
+
+                <div className="p-2 rounded bg-slate-900/80 border border-slate-800">
+                  <div className="text-slate-400">
+                    {boundaryMetrics ? 'Uploaded KML Area' : 'Reference KML Area'}
+                  </div>
+                  <div className="font-semibold font-mono-tabular text-amber-300 mt-0.5">
+                    ~{(boundaryMetrics ? boundaryMetrics.areaAcres : REFERENCE_KML_ACRES).toFixed(2)} Acres
+                  </div>
+                  <div className="text-slate-400 font-mono-tabular">
+                    {boundaryMetrics
+                      ? `${Math.round(boundaryMetrics.areaSqFt).toLocaleString('en-IN')} sq.ft. (${boundaryMetrics.vertexCount} pts)`
+                      : '~3,23,651 sq.ft. (preliminary KML)'}
+                  </div>
+                </div>
+
+                <div className="p-2 rounded bg-slate-900/80 border border-slate-800">
+                  <div className="text-slate-400">Area Discrepancy</div>
+                  <div className="font-semibold font-mono-tabular text-rose-300 mt-0.5">
+                    {boundaryMetrics
+                      ? `${boundaryMetrics.discrepancyAcres >= 0 ? '+' : ''}${boundaryMetrics.discrepancyAcres.toFixed(2)} Ac (${boundaryMetrics.discrepancyPct >= 0 ? '+' : ''}${boundaryMetrics.discrepancyPct.toFixed(1)}%)`
+                      : `+${(REFERENCE_KML_ACRES - OFFICIAL_PLANNING_ACRES).toFixed(2)} Ac (+6.1%)`}
+                  </div>
+                  <div className="text-slate-400 font-mono-tabular">
+                    {boundaryMetrics
+                      ? `Perim: ${Math.round(boundaryMetrics.perimeterM)}m (${Math.round(boundaryMetrics.perimeterFt)}ft)`
+                      : 'Not scaled or distorted'}
+                  </div>
+                </div>
+
+                <div className="p-2 rounded bg-slate-900/80 border border-slate-800">
+                  <div className="text-slate-400">Plot Containment</div>
+                  <div className="font-semibold font-mono-tabular text-emerald-300 mt-0.5">
+                    {plotsInsideBoundaryCount} / {totalPlots} Plots
+                  </div>
+                  <div className="text-slate-400">
+                    {plotsInsideBoundaryCount < totalPlots
+                      ? `${totalPlots - plotsInsideBoundaryCount} outside active polygon`
+                      : 'All plots within boundary'}
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Official 7.00-acre planning area is preserved. Uploaded or reference KML polygons are retained verbatim without scaling or distortion; discrepancies must be reconciled with licensed ETS/DGPS survey records.
+              </p>
+            </div>
+
             {apiKey ? (
               <APIProvider apiKey={apiKey} language="en" region="IN">
                 <AccessMapInner
-                  indicativeSiteLatLng={indicativeSiteLatLng}
+                  indicativeSiteLatLng={metadata.indicativeSiteLatLng}
+                  uploadedKmlPolygon={metadata.uploadedKmlPolygon}
+                  siteBoundaryVerified={metadata.siteBoundaryVerified}
                   activeScenario={activeScenario}
-                  onPlaceSitePin={onSetIndicativeSite}
+                  onPlaceSitePin={(pos) =>
+                    onUpdateMetadata(
+                      { indicativeSiteLatLng: pos },
+                      `Placed unverified parcel reference pin at ${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)}.`,
+                    )
+                  }
                   onLandmarkResolved={setResolvedLandmark}
                 />
               </APIProvider>
@@ -255,7 +509,7 @@ export const LocationAccessView: React.FC<LocationAccessViewProps> = ({
                   Google Maps API Key Not Available in Environment
                 </div>
                 <p className="text-xs text-slate-400 max-w-md">
-                  Configure VITE_GOOGLE_MAPS_API_KEY via Google Maps setup to view satellite imagery near KBCNMU Main Gate, Jalgaon. You can still compare access corridor scenarios on the right.
+                  Configure VITE_GOOGLE_MAPS_API_KEY to view satellite imagery near KBCNMU Main Gate, Jalgaon. You can still compare access corridor scenarios on the right.
                 </p>
               </div>
             )}
@@ -263,7 +517,7 @@ export const LocationAccessView: React.FC<LocationAccessViewProps> = ({
             {resolvedLandmark && (
               <div className="p-3 rounded-lg bg-[#0a132c] border border-slate-800 text-xs flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="text-slate-400">Verified Reference Landmark: </span>
+                  <span className="text-slate-400">Reference Landmark: </span>
                   <span className="text-cyan-300 font-medium">{resolvedLandmark.name}</span>
                 </div>
                 <span className="font-mono-tabular text-slate-400">
@@ -272,38 +526,55 @@ export const LocationAccessView: React.FC<LocationAccessViewProps> = ({
               </div>
             )}
 
-            {/* User Uploaded Aerial Reference Photo */}
-            <div className="p-3 rounded-xl bg-[#0a132c] border border-cyan-500/25 space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-cyan-300">
-                  Uploaded Aerial Parcel Outline (Google Earth Reference)
-                </span>
-                <span className="text-[11px] text-amber-300 font-mono-tabular">
-                  Trapezoid · Survey Pending
-                </span>
+            {/* Aerial Reference Photo & Samrudhi Nagar Concept Reference */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="p-3 rounded-xl bg-[#0a132c] border border-cyan-500/25 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-cyan-300">Aerial Parcel Outline</span>
+                  <span className="text-[10px] text-amber-300 font-mono-tabular">
+                    REQUIRES SURVEY
+                  </span>
+                </div>
+                <img
+                  src="/assets/aistudio/Screenshot_2026-11-28_at_9.27.25_PM_83ead759.png"
+                  alt="Google Earth 7-acre trapezoidal property polygon near Jalgaon"
+                  className="w-full h-36 object-cover rounded-lg border border-slate-800"
+                />
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Conceptual 3D boundary follows this trapezoidal shape. Not a legally verified cadastral survey.
+                </p>
               </div>
-              <img
-                src="/assets/aistudio/Screenshot_2026-11-28_at_9.27.25_PM_83ead759.png"
-                alt="User uploaded Google Earth 7-acre trapezoidal property polygon near Jalgaon highway"
-                className="w-full h-44 object-cover rounded-lg border border-slate-800"
-              />
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                The 3D holographic parcel boundary is shaped after this trapezoidal outline (narrower North edge along the highway corridor, wider South-East base). Official ETS/DGPS demarcation is required before legal boundary lock.
-              </p>
+
+              <div className="p-3 rounded-xl bg-[#0a132c] border border-cyan-500/25 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-cyan-300">Samrudhi Nagar Visual Ref</span>
+                  <span className="text-[10px] text-amber-300 font-mono-tabular">
+                    CONCEPTUAL ONLY
+                  </span>
+                </div>
+                <img
+                  src="/assets/aistudio/Samrudhi_Nagar__Your_Future_Home_652389db.png"
+                  alt="Samrudhi Nagar architectural visual reference"
+                  className="w-full h-36 object-cover rounded-lg border border-slate-800"
+                />
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Used strictly as visual inspiration for the proposed entrance gate and layout aesthetics — not legal approval.
+                </p>
+              </div>
             </div>
           </div>
 
-          {/* Right: Access Corridor Scenario Comparison & Editor */}
+          {/* Right: Access Corridor Scenarios & Verification Editor */}
           <div className="lg:col-span-5 space-y-4">
             <div className="p-4 rounded-xl bg-[#0a132c] border border-slate-800 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-white">
                   Access-Road Scenarios (Compare & Edit)
                 </h2>
-                {indicativeSiteLatLng && (
+                {metadata.indicativeSiteLatLng && (
                   <button
                     type="button"
-                    onClick={() => onSetIndicativeSite(null)}
+                    onClick={() => onUpdateMetadata({ indicativeSiteLatLng: null })}
                     className="text-[11px] text-slate-400 hover:text-rose-300"
                   >
                     Clear Site Pin
@@ -328,17 +599,19 @@ export const LocationAccessView: React.FC<LocationAccessViewProps> = ({
                       <div className="flex items-center justify-between gap-2 text-xs font-semibold">
                         <span>{sc.name}</span>
                         <span
-                          className={`font-mono-tabular ${
-                            sc.legalStatus === 'VERIFIED_DOCUMENTED'
+                          className={`font-mono-tabular shrink-0 ${
+                            sc.legalStatus === 'Verified'
                               ? 'text-emerald-400'
-                              : 'text-amber-300'
+                              : sc.legalStatus === 'Not Available'
+                                ? 'text-rose-300'
+                                : 'text-amber-300'
                           }`}
                         >
                           {sc.legalStatus}
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-400 mt-1 font-mono-tabular">
-                        Width: {sc.corridorWidthM}m · Length: {sc.corridorLengthM}m · Est. Cost: ₹{sc.estimatedCostLakhs}L
+                        {sc.routeType} · W: {sc.corridorWidthM}m · L: {sc.corridorLengthM}m · Est. ₹{sc.estimatedCostLakhs}L
                       </div>
                     </button>
                   );
@@ -346,7 +619,7 @@ export const LocationAccessView: React.FC<LocationAccessViewProps> = ({
               </div>
             </div>
 
-            {/* Active Scenario Parameter Editor */}
+            {/* Active Scenario Parameter & Documentation Editor */}
             <div className="p-4 rounded-xl bg-[#0a132c] border border-cyan-500/25 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-white">Edit Selected Access Corridor</h3>
@@ -411,7 +684,7 @@ export const LocationAccessView: React.FC<LocationAccessViewProps> = ({
                     value={activeScenario.bearingDeg}
                     onChange={(e) =>
                       onUpdateScenario(activeScenario.id, {
-                        bearingDeg: Number(e.target.value) % 360,
+                        bearingDeg: ((Number(e.target.value) % 360) + 360) % 360,
                       })
                     }
                     className="w-full px-2.5 py-1.5 font-mono-tabular bg-slate-950 border border-slate-700 rounded text-white"
@@ -423,16 +696,46 @@ export const LocationAccessView: React.FC<LocationAccessViewProps> = ({
                     value={activeScenario.legalStatus}
                     onChange={(e) =>
                       onUpdateScenario(activeScenario.id, {
-                        legalStatus: e.target.value as AccessScenario['legalStatus'],
+                        legalStatus: e.target.value as AccessVerificationStatus,
                       })
                     }
                     className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded text-amber-200"
                   >
-                    <option value="UNVERIFIED">UNVERIFIED</option>
-                    <option value="SURVEY_PENDING">SURVEY_PENDING</option>
-                    <option value="VERIFIED_DOCUMENTED">VERIFIED_DOCUMENTED</option>
+                    {ACCESS_STATUS_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Required Documentation</label>
+                <input
+                  type="text"
+                  value={activeScenario.requiredDocumentation}
+                  onChange={(e) =>
+                    onUpdateScenario(activeScenario.id, {
+                      requiredDocumentation: e.target.value,
+                    })
+                  }
+                  className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded text-slate-200"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Supporting Document References</label>
+                <input
+                  type="text"
+                  value={activeScenario.supportingDocRefs}
+                  onChange={(e) =>
+                    onUpdateScenario(activeScenario.id, {
+                      supportingDocRefs: e.target.value,
+                    })
+                  }
+                  className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-700 rounded text-amber-200"
+                />
               </div>
 
               <div>

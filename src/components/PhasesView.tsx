@@ -1,4 +1,5 @@
 import React from 'react';
+import { Calendar, FileText } from 'lucide-react';
 import { DevelopmentPhase, PlotRecord } from '../types/township';
 import { formatINRCompact } from '../utils/financials';
 
@@ -18,14 +19,16 @@ export const PhasesView: React.FC<PhasesViewProps> = ({
       <div className="max-w-6xl mx-auto space-y-5 pb-12">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-lg font-semibold text-white">Development Phases</h1>
+            <h1 className="text-lg font-semibold text-white">
+              Development Phases & Milestone Management (5 Phases)
+            </h1>
             <p className="text-xs text-slate-400">
-              Project-management staging for land preparation, trunk infrastructure, and plotted sectors. Does not authorize plot sales before statutory approvals.
+              Track planned vs. actual dates, phase budgets, expenses, completion percentages, and regulatory documents. Does not authorize plot sales prior to statutory approvals.
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {phases.map((ph) => {
             const phasePlots = plots.filter((p) => p.phaseId === ph.id);
             const potentialRevenue = phasePlots
@@ -49,13 +52,63 @@ export const PhasesView: React.FC<PhasesViewProps> = ({
                         status: e.target.value as DevelopmentPhase['status'],
                       })
                     }
-                    className="px-2.5 py-1 text-xs bg-slate-900 border border-slate-700 rounded-lg text-cyan-200"
+                    className="px-2.5 py-1 text-xs bg-slate-900 border border-slate-700 rounded-lg text-cyan-200 shrink-0"
                   >
                     <option value="Not Started">Not Started</option>
                     <option value="Preliminary Planning">Preliminary Planning</option>
                     <option value="In Progress">In Progress</option>
                     <option value="Completed">Completed</option>
                   </select>
+                </div>
+
+                {/* Planned & Actual Dates */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                  <div>
+                    <label className="flex items-center gap-1 text-slate-400 mb-1">
+                      <Calendar className="w-3 h-3" /> Planned Start
+                    </label>
+                    <input
+                      type="date"
+                      value={ph.plannedStartDate}
+                      onChange={(e) =>
+                        onUpdatePhase(ph.id, { plannedStartDate: e.target.value })
+                      }
+                      className="w-full px-2 py-1 font-mono-tabular bg-slate-950 border border-slate-800 rounded text-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">Planned End</label>
+                    <input
+                      type="date"
+                      value={ph.plannedCompletionDate}
+                      onChange={(e) =>
+                        onUpdatePhase(ph.id, { plannedCompletionDate: e.target.value })
+                      }
+                      className="w-full px-2 py-1 font-mono-tabular bg-slate-950 border border-slate-800 rounded text-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">Actual Start</label>
+                    <input
+                      type="date"
+                      value={ph.actualStartDate}
+                      onChange={(e) =>
+                        onUpdatePhase(ph.id, { actualStartDate: e.target.value })
+                      }
+                      className="w-full px-2 py-1 font-mono-tabular bg-slate-950 border border-slate-800 rounded text-cyan-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">Actual End</label>
+                    <input
+                      type="date"
+                      value={ph.actualCompletionDate}
+                      onChange={(e) =>
+                        onUpdatePhase(ph.id, { actualCompletionDate: e.target.value })
+                      }
+                      className="w-full px-2 py-1 font-mono-tabular bg-slate-950 border border-slate-800 rounded text-emerald-300"
+                    />
+                  </div>
                 </div>
 
                 {/* Progress Slider */}
@@ -112,9 +165,34 @@ export const PhasesView: React.FC<PhasesViewProps> = ({
                   </div>
                 </div>
 
+                {/* Supporting Documents & Notes */}
+                <div className="space-y-2 text-xs">
+                  <div>
+                    <label className="flex items-center gap-1.5 text-slate-400 mb-1">
+                      <FileText className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>Supporting Documents & Status</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={ph.documents}
+                      onChange={(e) => onUpdatePhase(ph.id, { documents: e.target.value })}
+                      className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded text-slate-200"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 mb-1">Phase Notes</label>
+                    <textarea
+                      rows={2}
+                      value={ph.notes}
+                      onChange={(e) => onUpdatePhase(ph.id, { notes: e.target.value })}
+                      className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded text-slate-300 resize-none"
+                    />
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800 text-xs">
                   <div>
-                    <span className="text-slate-400">Plots in Phase</span>
+                    <span className="text-slate-400">Assigned Plots</span>
                     <div className="text-sm font-semibold font-mono-tabular text-white">
                       {phasePlots.length} Plots
                     </div>
@@ -126,8 +204,6 @@ export const PhasesView: React.FC<PhasesViewProps> = ({
                     </div>
                   </div>
                 </div>
-
-                <p className="text-[11px] text-slate-400 leading-relaxed">{ph.notes}</p>
               </div>
             );
           })}

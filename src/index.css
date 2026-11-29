@@ -3,10 +3,10 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg-canvas: #050a18;
-  --surface-panel: rgba(8, 15, 34, 0.94);
-  --surface-elevated: rgba(14, 24, 52, 0.96);
-  --border-holo: rgba(34, 211, 238, 0.24);
+  --bg-canvas: #041219;
+  --surface-panel: rgba(6, 24, 32, 0.94);
+  --surface-elevated: rgba(9, 34, 45, 0.96);
+  --border-holo: rgba(45, 212, 191, 0.25);
 }
 
 html,
@@ -18,7 +18,7 @@ body,
   padding: 0;
   overflow: hidden;
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  background-color: #050a18;
+  background-color: #041219;
   color: #f1f5f9;
   overscroll-behavior: none;
 }
@@ -49,4 +49,13 @@ body,
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(56, 189, 248, 0.55);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

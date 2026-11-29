@@ -52,24 +52,24 @@ export function createRoadSignTexture(
   maxAnisotropy: number,
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
+  canvas.width = 768;
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
   ctx.beginPath();
-  ctx.roundRect(16, 20, 480, 88, 12);
+  ctx.roundRect(14, 18, 740, 92, 14);
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
   ctx.lineWidth = 3;
   ctx.stroke();
 
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '600 34px "Plus Jakarta Sans", sans-serif';
+  ctx.font = '700 32px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, 256, 64);
+  ctx.fillText(label, 384, 64, 700);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -78,33 +78,54 @@ export function createRoadSignTexture(
   return tex;
 }
 
+export const GATE_SIGN_TEXT = 'SAMRUDHI NAGAR';
+
+export function drawGateSignCanvas(
+  tex: THREE.CanvasTexture,
+  charCount: number = GATE_SIGN_TEXT.length,
+  showCursor = false,
+  showSubtitle = true,
+): void {
+  const canvas = tex.image as HTMLCanvasElement | undefined;
+  if (!canvas || typeof canvas.getContext !== 'function') return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, 1024, 192);
+
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 8, 1008, 176);
+
+  const clamped = Math.max(0, Math.min(GATE_SIGN_TEXT.length, Math.floor(charCount)));
+  const visibleTitle = GATE_SIGN_TEXT.slice(0, clamped);
+  const displayTitle = showCursor && clamped < GATE_SIGN_TEXT.length ? `${visibleTitle}|` : visibleTitle;
+
+  ctx.fillStyle = '#fef3c7';
+  ctx.font = '700 60px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(displayTitle, 512, 74);
+
+  if (showSubtitle) {
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '600 22px "JetBrains Mono", monospace';
+    ctx.fillText('PROPOSED ENTRANCE · 7-ACRE PRELIMINARY PLAN · ACCESS UNVERIFIED', 512, 136);
+  }
+
+  tex.needsUpdate = true;
+}
+
 export function createGateSignTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#071229';
-  ctx.fillRect(0, 0, 1024, 192);
-
-  ctx.strokeStyle = '#22d3ee';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(8, 8, 1008, 176);
-
-  ctx.fillStyle = '#38bdf8';
-  ctx.font = '700 48px "Plus Jakarta Sans", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('JALGAON RESIDENTIAL TOWNSHIP', 512, 74);
-
-  ctx.fillStyle = '#f97316';
-  ctx.font = '600 26px "JetBrains Mono", monospace';
-  ctx.fillText('7-ACRE PRELIMINARY MASTER PLAN · ACCESS UNVERIFIED', 512, 134);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = maxAnisotropy;
-  tex.needsUpdate = true;
+  drawGateSignCanvas(tex, GATE_SIGN_TEXT.length, false, true);
   return tex;
 }
 
